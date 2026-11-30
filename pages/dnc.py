@@ -1,6 +1,3 @@
-import streamlit as st
-st.set_page_config(page_title="DNC Manager", layout="wide", initial_sidebar_state="collapsed")
-
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils import *
@@ -11,7 +8,6 @@ st.markdown("## DNC Manager")
 st.markdown("Add and review entries in the DNC additions database.")
 st.markdown("---")
 
-# ── login ──────────────────────────────────────────────────────────────────
 if "dnc_logged_in" not in st.session_state:
     st.session_state["dnc_logged_in"] = False
 if not st.session_state["dnc_logged_in"]:
@@ -31,7 +27,6 @@ if not st.session_state["dnc_logged_in"]:
 
 username = st.session_state.get("dnc_username", "unknown")
 
-# ── add entry ───────────────────────────────────────────────────────────────
 st.markdown("#### Add DNC Entry")
 with st.form("add_dnc"):
     col1, col2 = st.columns([1, 2])
@@ -52,7 +47,6 @@ with st.form("add_dnc"):
 
 st.markdown("---")
 
-# ── counts ──────────────────────────────────────────────────────────────────
 counts = dnc_get_counts()
 c1, c2, c3 = st.columns(3)
 c1.metric("Emails", f"{counts['email']:,}")
@@ -61,7 +55,6 @@ c3.metric("Domains", f"{counts['domain']:,}")
 
 st.markdown("---")
 
-# ── recent entries ───────────────────────────────────────────────────────────
 st.markdown("#### Recent Entries *(last 100)*")
 filter_type = st.selectbox("Filter by type", ["all", "email", "phone", "domain"], key="dnc_filter")
 df = dnc_get_recent(None if filter_type == "all" else filter_type, limit=100)
@@ -72,7 +65,6 @@ else:
 
 st.markdown("---")
 
-# ── download ─────────────────────────────────────────────────────────────────
 st.markdown("#### Download")
 dl_type = st.selectbox("Export type", ["all", "email", "phone", "domain"], key="dnc_dl_type")
 csv_bytes = dnc_to_csv_bytes(None if dl_type == "all" else dl_type)

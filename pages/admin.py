@@ -1,6 +1,3 @@
-import streamlit as st
-st.set_page_config(page_title="Admin", layout="wide", initial_sidebar_state="collapsed")
-
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils import *
@@ -10,7 +7,6 @@ apply_styles()
 st.markdown("## Admin")
 st.markdown("---")
 
-# ── password gate ────────────────────────────────────────────────────────────
 if "admin_authed" not in st.session_state:
     st.session_state["admin_authed"] = False
 if not st.session_state["admin_authed"]:
@@ -23,7 +19,6 @@ if not st.session_state["admin_authed"]:
             st.error("Incorrect password.")
     st.stop()
 
-# ── DNC lookup ───────────────────────────────────────────────────────────────
 st.markdown("#### DNC Lookup")
 with st.expander("Look up an email, phone, or domain", expanded=False):
     lookup_val = st.text_input("Value to look up")
@@ -44,7 +39,6 @@ with st.expander("Look up an email, phone, or domain", expanded=False):
 
 st.markdown("---")
 
-# ── refresh DNC additions from Drive ─────────────────────────────────────────
 st.markdown("#### Seed / Refresh DNC DB from Drive")
 with st.expander("Download dnc_additions.db from Google Drive", expanded=False):
     st.caption(f"Drive ID: `{DNC_ADDITIONS_DRIVE_ID or '(not configured)'}`")
@@ -58,7 +52,6 @@ with st.expander("Download dnc_additions.db from Google Drive", expanded=False):
 
 st.markdown("---")
 
-# ── refresh internal DNC CSVs from Drive ─────────────────────────────────────
 st.markdown("#### Refresh Internal DNC Files from Drive")
 with st.expander("Re-download Emails.csv / Phones.csv / Domains.csv", expanded=False):
     configured = {k: bool(v) for k, v in DRIVE_FILE_IDS.items()}
@@ -76,7 +69,6 @@ with st.expander("Re-download Emails.csv / Phones.csv / Domains.csv", expanded=F
 
 st.markdown("---")
 
-# ── refresh TCPA cache from Drive ─────────────────────────────────────────────
 st.markdown("#### Refresh TCPA Cache from Drive")
 with st.expander("Re-download tcpa_cache.db", expanded=False):
     stats = cache_stats()
@@ -100,7 +92,6 @@ with st.expander("Re-download tcpa_cache.db", expanded=False):
 
 st.markdown("---")
 
-# ── single TCPA lookup ────────────────────────────────────────────────────────
 st.markdown("#### Single Phone TCPA Check")
 with st.expander("Look up one phone number via TCPA API", expanded=False):
     phone_input = st.text_input("Phone number")
@@ -120,7 +111,6 @@ with st.expander("Look up one phone number via TCPA API", expanded=False):
 
 st.markdown("---")
 
-# ── download DBs ──────────────────────────────────────────────────────────────
 st.markdown("#### Download Databases")
 with st.expander("Download SQLite DB files", expanded=False):
     db_files = {
