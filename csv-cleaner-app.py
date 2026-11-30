@@ -962,31 +962,227 @@ def tcpa_scrub_cleaned_files(clean_paths, tcpa_internal_paths, dnc_paths, summar
 # ============================================================
 # STREAMLIT UI
 # ============================================================
-st.set_page_config(page_title="CSV Cleaner", layout="wide")
-st.title("🧹 CSV Cleaner")
+st.set_page_config(page_title="CSV Cleaner", layout="wide", page_icon="🧹")
 
-tab_clean, tab_dnc, tab_admin = st.tabs(["📂 Clean Files", "🚫 DNC Manager", "🔧 Admin"])
+st.markdown("""
+<style>
+/* ── Fonts ── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+html, body, [class*="css"] {
+    font-family: 'Inter', sans-serif;
+}
+
+/* ── Page background ── */
+.stApp {
+    background-color: #f8f9fb;
+}
+
+/* ── Hide default Streamlit chrome ── */
+#MainMenu, footer, header { visibility: hidden; }
+
+/* ── Page header ── */
+h1 {
+    font-size: 1.6rem !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+    letter-spacing: -0.02em;
+    padding-bottom: 0.25rem;
+}
+
+/* ── Subheaders ── */
+h2, h3 {
+    font-size: 1rem !important;
+    font-weight: 600 !important;
+    color: #1e293b !important;
+    letter-spacing: -0.01em;
+}
+
+/* ── Tabs ── */
+.stTabs [data-baseweb="tab-list"] {
+    gap: 0;
+    border-bottom: 2px solid #e2e8f0;
+    background: transparent;
+    padding-bottom: 0;
+}
+.stTabs [data-baseweb="tab"] {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: #64748b;
+    padding: 0.6rem 1.2rem;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -2px;
+    background: transparent !important;
+}
+.stTabs [aria-selected="true"] {
+    color: #2563eb !important;
+    border-bottom: 2px solid #2563eb !important;
+    font-weight: 600;
+}
+.stTabs [data-baseweb="tab"]:hover {
+    color: #2563eb !important;
+    background: transparent !important;
+}
+.stTabs [data-baseweb="tab-panel"] {
+    padding-top: 1.5rem;
+}
+
+/* ── Buttons ── */
+.stButton > button {
+    background-color: #2563eb;
+    color: white;
+    font-weight: 500;
+    font-size: 0.85rem;
+    padding: 0.45rem 1.1rem;
+    border-radius: 6px;
+    border: none;
+    transition: background 0.15s ease;
+}
+.stButton > button:hover {
+    background-color: #1d4ed8;
+    color: white;
+    border: none;
+}
+.stButton > button:active, .stButton > button:focus {
+    background-color: #1e40af;
+    color: white;
+    border: none;
+    box-shadow: none;
+}
+
+/* ── Download button ── */
+.stDownloadButton > button {
+    background-color: #0f172a;
+    color: white;
+    font-weight: 500;
+    font-size: 0.85rem;
+    padding: 0.45rem 1.1rem;
+    border-radius: 6px;
+    border: none;
+}
+.stDownloadButton > button:hover {
+    background-color: #1e293b;
+    color: white;
+    border: none;
+}
+
+/* ── Inputs ── */
+.stTextInput > div > div > input,
+.stSelectbox > div > div,
+.stTextArea textarea {
+    font-size: 0.875rem;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+}
+.stTextInput > div > div > input:focus,
+.stTextArea textarea:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 2px rgba(37,99,235,0.15);
+}
+
+/* ── File uploader ── */
+[data-testid="stFileUploader"] {
+    background: #ffffff;
+    border: 1.5px dashed #cbd5e1;
+    border-radius: 8px;
+    padding: 1rem;
+}
+[data-testid="stFileUploader"]:hover {
+    border-color: #2563eb;
+}
+
+/* ── Metrics ── */
+[data-testid="stMetric"] {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.9rem 1.1rem;
+}
+[data-testid="stMetricLabel"] {
+    font-size: 0.75rem !important;
+    font-weight: 500 !important;
+    color: #64748b !important;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+[data-testid="stMetricValue"] {
+    font-size: 1.5rem !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+}
+
+/* ── Alerts ── */
+.stAlert {
+    border-radius: 6px;
+    font-size: 0.875rem;
+}
+
+/* ── Dataframe ── */
+[data-testid="stDataFrame"] {
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    overflow: hidden;
+}
+
+/* ── Divider ── */
+hr {
+    border-color: #e2e8f0 !important;
+    margin: 1.25rem 0 !important;
+}
+
+/* ── Captions ── */
+.stCaption, small {
+    color: #64748b !important;
+    font-size: 0.8rem !important;
+}
+
+/* ── Checkbox ── */
+.stCheckbox label {
+    font-size: 0.875rem;
+    color: #1e293b;
+}
+
+/* ── Section headers (markdown h4) ── */
+h4 {
+    font-size: 0.875rem !important;
+    font-weight: 600 !important;
+    color: #1e293b !important;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-top: 0.25rem !important;
+}
+</style>
+""", unsafe_allow_html=True)
+
+st.markdown("## 🧹 CSV Cleaner")
+st.caption("Upload, suppress, and TCPA-scrub contact lists.")
+
+tab_clean, tab_dnc, tab_admin = st.tabs(["📂  Clean Files", "🚫  DNC Manager", "🔧  Admin"])
 
 
 # ════════════════════════════════════════════════════════════════
 # TAB 1 — CLEAN FILES
 # ════════════════════════════════════════════════════════════════
 with tab_clean:
-    st.subheader("1️⃣ Upload Files to Clean")
+    st.markdown("#### Files to Clean")
     clean_files = st.file_uploader(
-        "Upload CSV files to clean", type="csv", accept_multiple_files=True
+        "Upload one or more CSV files", type="csv", accept_multiple_files=True, label_visibility="collapsed"
     )
 
-    st.subheader("2️⃣ Additional Suppression Files (Optional)")
-    st.caption("Internal DNC list is applied automatically. Upload additional suppression files here if needed.")
+    st.markdown("#### Additional Suppression Files")
+    st.caption("The internal DNC list is applied automatically. Upload extra suppression files here if needed.")
     sup_files = st.file_uploader(
-        "Upload suppression CSV files", type="csv", accept_multiple_files=True
+        "Upload suppression CSV files", type="csv", accept_multiple_files=True, label_visibility="collapsed"
     )
 
-    st.subheader("3️⃣ TCPA Phone Scrub")
+    st.markdown("#### Options")
     enable_tcpa = st.checkbox("Scrub phone numbers against TCPA Litigator List", value=True)
 
-    if st.button("Run Cleaning"):
+    st.markdown("")
+    if st.button("Run Cleaning", type="primary"):
         if not clean_files:
             st.error("Please upload at least one file to clean.")
         elif enable_tcpa and not (TCPA_USER and TCPA_PASS):
@@ -1037,8 +1233,8 @@ with tab_clean:
                 try: os.remove(p)
                 except: pass
 
-            st.subheader("📊 Summary")
-            st.dataframe(summary_df)
+            st.markdown("#### Summary")
+            st.dataframe(summary_df, use_container_width=True, hide_index=True)
 
             st.download_button(
                 "⬇️ Download Cleaned Files (ZIP)",
@@ -1047,7 +1243,8 @@ with tab_clean:
                 mime="application/zip"
             )
 
-            st.success(f"✨ Done! Total time: {datetime.now() - start}")
+            elapsed = (datetime.now() - start).total_seconds()
+            st.success(f"Done in {elapsed:.1f}s")
 
 
 # ════════════════════════════════════════════════════════════════
@@ -1064,11 +1261,11 @@ with tab_dnc:
         )
     elif not st.session_state.get("dnc_user"):
         # ── Login form ───────────────────────────────────────────
-        st.subheader("🔐 DNC Manager Login")
+        st.markdown("#### Sign in to DNC Manager")
         with st.form("dnc_login_form"):
             login_user = st.text_input("Username")
             login_pass = st.text_input("Password", type="password")
-            login_btn  = st.form_submit_button("Log in")
+            login_btn  = st.form_submit_button("Sign in", type="primary")
         if login_btn:
             if dnc_check_login(login_user, login_pass):
                 st.session_state["dnc_user"] = login_user.strip().lower()
@@ -1079,19 +1276,19 @@ with tab_dnc:
         # ── Logged-in view ───────────────────────────────────────
         dnc_username = st.session_state["dnc_user"]
         col_title, col_logout = st.columns([6, 1])
-        col_title.subheader("Add to Internal DNC")
-        if col_logout.button("Log out", key="dnc_logout"):
+        col_title.markdown("#### Add Entry")
+        if col_logout.button("Sign out", key="dnc_logout"):
             del st.session_state["dnc_user"]
             st.rerun()
 
-        st.caption(f"Logged in as **{dnc_username}** — entries will be attributed to this account.")
+        st.caption(f"Signed in as **{dnc_username}**")
 
         with st.form("dnc_add_form", clear_on_submit=True):
             col_type, col_val = st.columns([1, 3])
             entry_type = col_type.selectbox("Type", ["email", "phone", "domain"], key="dnc_type")
-            entry_val  = col_val.text_input("Value", placeholder="e.g. john@acme.com  /  7325551234  /  spammydomain.com")
+            entry_val  = col_val.text_input("Value", placeholder="e.g. john@acme.com  ·  +17325551234  ·  spammydomain.com")
             notes      = st.text_input("Notes (optional)", placeholder="e.g. complaint received, unsubscribed")
-            submitted  = st.form_submit_button("➕ Add to DNC")
+            submitted  = st.form_submit_button("Add to DNC", type="primary")
 
         if submitted:
             if not entry_val.strip():
@@ -1104,7 +1301,7 @@ with tab_dnc:
                     st.error(msg)
 
         st.divider()
-        st.subheader("DNC Entries")
+        st.markdown("#### Entries")
 
         counts = dnc_get_counts()
         total = sum(counts.values())
