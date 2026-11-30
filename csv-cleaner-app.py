@@ -1238,11 +1238,24 @@ with tab_admin:
                 st.warning("Select a file first.")
             else:
                 target_path = DNC_ADDITIONS_DB if upload_target == "dnc_additions.db" else TCPA_CACHE_DB
-                os.makedirs(os.path.dirname(target_path), exist_ok=True)
-                with open(target_path, "wb") as f:
-                    f.write(uploaded_db.getbuffer())
-                size_mb = os.path.getsize(target_path) / 1024 / 1024
-                st.success(f"Written {size_mb:.1f} MB → `{target_path}`")
+                try:
+                    dir_path = os.path.dirname(target_path)
+                    if dir_path:
+                        os.makedirs(dir_path, exist_ok=True)
+                    tmp_path = target_path + ".uploading"
+                    with open(tmp_path, "wb") as f:
+                        CHUNK = 4 * 1024 * 1024  # 4 MB chunks
+                        uploaded_db.seek(0)
+                        while True:
+                            chunk = uploaded_db.read(CHUNK)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                    os.replace(tmp_path, target_path)
+                    size_mb = os.path.getsize(target_path) / 1024 / 1024
+                    st.success(f"Written {size_mb:.1f} MB → `{target_path}`")
+                except Exception as exc:
+                    st.error(f"Upload failed: {exc}")
 
         st.divider()
 
