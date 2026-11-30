@@ -1199,6 +1199,23 @@ st.caption("Upload, suppress, and TCPA-scrub contact lists.")
 
 tab_clean, tab_dnc, tab_admin = st.tabs(["Clean Files", "DNC Manager", "Admin"])
 
+# Deep-link to a tab via ?tab=clean / ?tab=dnc / ?tab=admin
+_tab_param = st.query_params.get("tab", "").lower()
+_tab_index = {"clean": 0, "dnc": 1, "admin": 2}.get(_tab_param, -1)
+if _tab_index >= 0:
+    st.markdown(f"""
+    <script>
+    (function() {{
+        function clickTab() {{
+            var tabs = window.parent.document.querySelectorAll('button[data-baseweb="tab"]');
+            if (tabs.length > {_tab_index}) {{ tabs[{_tab_index}].click(); return; }}
+            setTimeout(clickTab, 100);
+        }}
+        setTimeout(clickTab, 150);
+    }})();
+    </script>
+    """, unsafe_allow_html=True)
+
 
 # ════════════════════════════════════════════════════════════════
 # TAB 1 — CLEAN FILES
