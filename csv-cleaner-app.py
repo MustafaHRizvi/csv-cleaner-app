@@ -52,6 +52,9 @@ DRIVE_FILE_IDS = {
 # Google Drive file ID for the TCPA cache DB
 TCPA_CACHE_DRIVE_ID = os.environ.get("TCPA_CACHE_DRIVE_ID", "")
 
+# Google Drive file ID for the DNC additions DB
+DNC_ADDITIONS_DRIVE_ID = os.environ.get("DNC_ADDITIONS_DRIVE_ID", "12Gdlx_4ef4qNlDjFLJQjWE9hhhtKbLZ2")
+
 # DNC additions SQLite DB (manual entries + audit trail)
 DNC_ADDITIONS_DB = os.environ.get(
     "DNC_ADDITIONS_DB",
@@ -387,6 +390,35 @@ def refresh_tcpa_cache_from_drive():
             + (f" (was {size_before / 1024 / 1024:.1f} MB)" if size_before else "")
         )
     except Exception as exc:
+        return False, str(exc)
+
+
+# ============================================================
+# REFRESH DNC ADDITIONS DB FROM GOOGLE DRIVE
+# ============================================================
+def refresh_dnc_additions_from_drive():
+    if not DNC_ADDITIONS_DRIVE_ID:
+        return False, "DNC_ADDITIONS_DRIVE_ID env var is not configured."
+    dir_path = os.path.dirname(DNC_ADDITIONS_DB)
+    if dir_path:
+        os.makedirs(dir_path, exist_ok=True)
+    size_before = os.path.getsize(DNC_ADDITIONS_DB) if os.path.exists(DNC_ADDITIONS_DB) else None
+    tmp_path = DNC_ADDITIONS_DB + ".downloading"
+    try:
+        import gdown
+        gdown.download(id=DNC_ADDITIONS_DRIVE_ID, output=tmp_path, quiet=True)
+        size_after = os.path.getsize(tmp_path)
+        if size_after < 1024:
+            os.remove(tmp_path)
+            return False, f"Download produced only {size_after} bytes — check the file is shared as 'Anyone with the link'."
+        os.replace(tmp_path, DNC_ADDITIONS_DB)
+        return True, (
+            f"Downloaded {size_after / 1024 / 1024:.1f} MB → `{DNC_ADDITIONS_DB}`"
+            + (f" (was {size_before / 1024 / 1024:.1f} MB)" if size_before else "")
+        )
+    except Exception as exc:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
         return False, str(exc)
 
 
@@ -1076,6 +1108,22 @@ with tab_admin:
     else:
         pwd = st.text_input("Admin password", type="password", key="admin_pwd")
         admin_ok = pwd == ADMIN_PASSWORD
+
+        # ── DNC: Download DB from Drive ──────────────────────────────────────
+        st.markdown("#### Seed DNC Additions DB from Google Drive")
+        st.caption("Downloads `dnc_additions.db` from Drive directly to the persistent disk — no browser memory involved.")
+        if st.button("Download DNC DB from Google Drive", key="btn_refresh_dnc_db"):
+            if not admin_ok:
+                st.error("Incorrect password.")
+            else:
+                with st.spinner("Downloading dnc_additions.db from Google Drive…"):
+                    ok, msg = refresh_dnc_additions_from_drive()
+                if ok:
+                    st.success(msg)
+                else:
+                    st.error(f"Download failed: {msg}")
+
+        st.divider()
 
         # ── DNC: Migrate CSVs → DB ───────────────────────────────────────────
         st.markdown("#### Migrate CSV DNC Files → SQLite DB")
