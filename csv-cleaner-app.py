@@ -1189,6 +1189,21 @@ with tab_admin:
 
         st.divider()
 
+        # ── Seed DNC Additions DB from Google Drive ──────────────────────────
+        st.markdown("#### Seed DNC Additions DB from Google Drive")
+        if st.button("⬇️ Seed DNC Additions DB from Google Drive", key="btn_seed_dnc"):
+            if not admin_ok:
+                st.error("Incorrect password.")
+            else:
+                with st.spinner("Downloading dnc_additions.db from Google Drive…"):
+                    ok, msg = refresh_dnc_additions_from_drive()
+                if ok:
+                    st.success(msg)
+                else:
+                    st.error(f"Download failed: {msg}")
+
+        st.divider()
+
         # ── Single TCPA lookup ───────────────────────────────────────────────
         st.markdown("#### Check a Phone Number Against TCPA API")
         tcpa_lookup_num = st.text_input(
