@@ -131,6 +131,36 @@ def dnc_get_all_entries() -> pd.DataFrame:
     except Exception:
         return pd.DataFrame()
 
+def dnc_get_counts() -> dict:
+    """Return per-type counts without loading all rows."""
+    result = {"email": 0, "phone": 0, "domain": 0}
+    if not os.path.exists(DNC_ADDITIONS_DB):
+        return result
+    try:
+        con = _dnc_conn()
+        for t, n in con.execute("SELECT type, COUNT(*) FROM dnc_additions GROUP BY type"):
+            result[t] = n
+        con.close()
+    except Exception:
+        pass
+    return result
+
+def dnc_get_recent(entry_type: str | None = None, limit: int = 100) -> pd.DataFrame:
+    """Return the most recent rows for display (never more than `limit`)."""
+    if not os.path.exists(DNC_ADDITIONS_DB):
+        return pd.DataFrame(columns=["id","type","value","added_by","added_at","notes"])
+    try:
+        con = _dnc_conn()
+        where = f"WHERE type = '{entry_type}'" if entry_type else ""
+        df = pd.read_sql(
+            f"SELECT id, type, value, added_by, added_at, notes FROM dnc_additions {where} ORDER BY id DESC LIMIT {limit}",
+            con
+        )
+        con.close()
+        return df
+    except Exception:
+        return pd.DataFrame()
+
 def dnc_migrate_csvs() -> tuple[int, list[str]]:
     """Import existing CSV entries into the additions DB (one-time migration)."""
     logs = []
@@ -1076,23 +1106,25 @@ with tab_dnc:
         st.divider()
         st.subheader("DNC Entries")
 
-        dnc_df = dnc_get_all_entries()
-        if dnc_df.empty:
+        counts = dnc_get_counts()
+        total = sum(counts.values())
+        if total == 0:
             st.info("No manual DNC entries yet.")
         else:
-            counts = dnc_df["type"].value_counts()
             c1, c2, c3 = st.columns(3)
             c1.metric("Emails",  f"{counts.get('email',  0):,}")
             c2.metric("Phones",  f"{counts.get('phone',  0):,}")
             c3.metric("Domains", f"{counts.get('domain', 0):,}")
 
             filter_type = st.selectbox("Filter by type", ["all", "email", "phone", "domain"], key="dnc_filter")
-            show_df = dnc_df if filter_type == "all" else dnc_df[dnc_df["type"] == filter_type]
-            st.dataframe(show_df, use_container_width=True, hide_index=True)
+            ft = None if filter_type == "all" else filter_type
+            preview_df = dnc_get_recent(ft, limit=100)
+            st.caption(f"Showing {len(preview_df):,} most recent entries — download CSV for the full list.")
+            st.dataframe(preview_df, use_container_width=True, hide_index=True)
 
             st.download_button(
                 "⬇️ Download as CSV",
-                data=dnc_to_csv_bytes(None if filter_type == "all" else filter_type),
+                data=dnc_to_csv_bytes(ft),
                 file_name=f"dnc_additions{'_' + filter_type if filter_type != 'all' else ''}.csv",
                 mime="text/csv",
                 key="dnc_download_csv",
