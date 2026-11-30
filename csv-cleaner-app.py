@@ -35,8 +35,141 @@ DRIVE_FILE_IDS = {
 # Google Drive file ID for the TCPA cache DB
 TCPA_CACHE_DRIVE_ID = os.environ.get("TCPA_CACHE_DRIVE_ID", "")
 
+# DNC additions SQLite DB (manual entries + audit trail)
+DNC_ADDITIONS_DB = os.environ.get(
+    "DNC_ADDITIONS_DB",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "dnc_additions.db")
+)
+
 # tcpa_dnc_status labels — match HubSpot property values
 LABEL_INTERNAL_DNC = "internal_dnc"   # used for both internal DNC and uploaded suppression files
+
+
+# ============================================================
+# DNC ADDITIONS DB (SQLite — persistent disk)
+# ============================================================
+def _dnc_conn():
+    con = sqlite3.connect(DNC_ADDITIONS_DB, check_same_thread=False)
+    con.execute("""CREATE TABLE IF NOT EXISTS dnc_additions (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        type      TEXT NOT NULL CHECK(type IN ('email','phone','domain')),
+        value     TEXT NOT NULL,
+        added_by  TEXT NOT NULL,
+        added_at  TEXT NOT NULL,
+        notes     TEXT DEFAULT ''
+    )""")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_dnc_value ON dnc_additions(type, value)")
+    return con
+
+def dnc_add_entry(entry_type: str, value: str, added_by: str, notes: str = "") -> tuple[bool, str]:
+    """Normalise and insert one entry. Returns (ok, message)."""
+    normalise = {"email": normalize_suppression_email,
+                 "phone": clean_phone,
+                 "domain": clean_domain}[entry_type]
+    normalised = normalise(value)
+    if not normalised:
+        return False, f"Could not parse a valid {entry_type} from: {value!r}"
+    added_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+    try:
+        con = _dnc_conn()
+        con.execute(
+            "INSERT INTO dnc_additions (type, value, added_by, added_at, notes) VALUES (?,?,?,?,?)",
+            (entry_type, normalised, added_by.strip(), added_at, notes.strip())
+        )
+        con.commit(); con.close()
+        return True, f"Added {entry_type}: `{normalised}`"
+    except sqlite3.IntegrityError:
+        return False, f"Already exists in DNC: `{normalised}`"
+    except Exception as e:
+        return False, str(e)
+
+def dnc_load_additions() -> dict:
+    """Return {emails, phones, domains} sets from the additions DB."""
+    emails, phones, domains = set(), set(), set()
+    if not os.path.exists(DNC_ADDITIONS_DB):
+        return {"emails": emails, "phones": phones, "domains": domains}
+    try:
+        con = _dnc_conn()
+        for row_type, value in con.execute("SELECT type, value FROM dnc_additions"):
+            if row_type == "email":   emails.add(value)
+            elif row_type == "phone": phones.add(value)
+            elif row_type == "domain": domains.add(value)
+        con.close()
+    except Exception:
+        pass
+    return {"emails": emails, "phones": phones, "domains": domains}
+
+def dnc_get_all_entries() -> pd.DataFrame:
+    """Return full additions table as a DataFrame for display."""
+    if not os.path.exists(DNC_ADDITIONS_DB):
+        return pd.DataFrame(columns=["id","type","value","added_by","added_at","notes"])
+    try:
+        con = _dnc_conn()
+        df = pd.read_sql("SELECT id, type, value, added_by, added_at, notes FROM dnc_additions ORDER BY id DESC", con)
+        con.close()
+        return df
+    except Exception:
+        return pd.DataFrame()
+
+def dnc_migrate_csvs() -> tuple[int, list[str]]:
+    """Import existing CSV entries into the additions DB (one-time migration)."""
+    logs = []
+    total = 0
+    mapping = {
+        "Emails.csv":  ("email",  "Email",  normalize_suppression_email),
+        "Phones.csv":  ("phone",  "Phone",  clean_phone),
+        "Domains.csv": ("domain", "Domain", clean_domain),
+    }
+    added_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+    con = _dnc_conn()
+    for filename, (entry_type, col_name, normalise) in mapping.items():
+        path = os.path.join(INTERNAL_DNC_DIR, filename)
+        if not os.path.exists(path):
+            logs.append(f"⚠️ {filename} not found — skipped")
+            continue
+        df = pd.read_csv(path, dtype=str)
+        col = col_name if col_name in df.columns else next(
+            (c for c in df.columns if entry_type in c.lower()), None)
+        if col is None:
+            logs.append(f"⚠️ {filename}: no usable column — skipped")
+            continue
+        values = df[col].dropna().map(normalise).dropna().unique().tolist()
+        inserted = 0
+        for v in values:
+            try:
+                con.execute(
+                    "INSERT OR IGNORE INTO dnc_additions (type, value, added_by, added_at, notes) VALUES (?,?,?,?,?)",
+                    (entry_type, v, "csv_import", added_at, f"Migrated from {filename}")
+                )
+                inserted += con.execute("SELECT changes()").fetchone()[0]
+            except Exception:
+                pass
+        con.commit()
+        total += inserted
+        logs.append(f"✅ {filename}: {inserted:,} new entries imported ({len(values):,} total in file)")
+    con.close()
+    return total, logs
+
+def dnc_to_csv_bytes(entry_type: str | None = None) -> bytes:
+    """Export additions DB (or one type) as CSV bytes."""
+    con = _dnc_conn()
+    if entry_type:
+        df = pd.read_sql(
+            "SELECT type, value, added_by, added_at, notes FROM dnc_additions WHERE type=? ORDER BY type, value",
+            con, params=(entry_type,)
+        )
+    else:
+        df = pd.read_sql(
+            "SELECT type, value, added_by, added_at, notes FROM dnc_additions ORDER BY type, value",
+            con
+        )
+    con.close()
+    return df.to_csv(index=False).encode()
+
+def db_as_bytes(path: str) -> bytes:
+    """Read a SQLite DB file as raw bytes for download."""
+    with open(path, "rb") as f:
+        return f.read()
 
 
 # ============================================================
@@ -131,6 +264,18 @@ def load_internal_dnc():
     emails.discard(None)
     phones.discard(None)
     domains.discard(None)
+
+    # Merge manual additions from SQLite DB
+    additions = dnc_load_additions()
+    emails.update(additions["emails"])
+    phones.update(additions["phones"])
+    domains.update(additions["domains"])
+    if additions["emails"] or additions["phones"] or additions["domains"]:
+        logs.append(
+            f"✅ DNC additions DB: {len(additions['emails']):,} emails, "
+            f"{len(additions['phones']):,} phones, {len(additions['domains']):,} domains"
+        )
+
     return {"emails": emails, "phones": phones, "domains": domains, "logs": logs}
 
 
@@ -726,95 +871,177 @@ def tcpa_scrub_cleaned_files(clean_paths, tcpa_internal_paths, dnc_paths, summar
 st.set_page_config(page_title="CSV Cleaner", layout="wide")
 st.title("🧹 CSV Cleaner")
 
-st.subheader("1️⃣ Upload Files to Clean")
-clean_files = st.file_uploader(
-    "Upload CSV files to clean", type="csv", accept_multiple_files=True
-)
+tab_clean, tab_dnc, tab_admin = st.tabs(["📂 Clean Files", "🚫 DNC Manager", "🔧 Admin"])
 
-st.subheader("2️⃣ Additional Suppression Files (Optional)")
-st.caption("Internal DNC list is applied automatically. Upload additional suppression files here if needed.")
-sup_files = st.file_uploader(
-    "Upload suppression CSV files", type="csv", accept_multiple_files=True
-)
 
-st.subheader("3️⃣ TCPA Phone Scrub")
-enable_tcpa = st.checkbox("Scrub phone numbers against TCPA Litigator List", value=True)
+# ════════════════════════════════════════════════════════════════
+# TAB 1 — CLEAN FILES
+# ════════════════════════════════════════════════════════════════
+with tab_clean:
+    st.subheader("1️⃣ Upload Files to Clean")
+    clean_files = st.file_uploader(
+        "Upload CSV files to clean", type="csv", accept_multiple_files=True
+    )
 
-if st.button("Run Cleaning"):
-    if not clean_files:
-        st.error("Please upload at least one file to clean.")
-    elif enable_tcpa and not (TCPA_USER and TCPA_PASS):
-        st.error("TCPA credentials are not configured on the server. Contact the administrator.")
-    else:
-        start = datetime.now()
+    st.subheader("2️⃣ Additional Suppression Files (Optional)")
+    st.caption("Internal DNC list is applied automatically. Upload additional suppression files here if needed.")
+    sup_files = st.file_uploader(
+        "Upload suppression CSV files", type="csv", accept_multiple_files=True
+    )
 
-        st.info("Loading Internal DNC list…")
-        internal_dnc = load_internal_dnc()
-        for log in internal_dnc["logs"]:
-            st.write(log)
+    st.subheader("3️⃣ TCPA Phone Scrub")
+    enable_tcpa = st.checkbox("Scrub phone numbers against TCPA Litigator List", value=True)
 
-        extra_suppression = {"emails": set(), "phones": set(), "domains": set(), "logs": []}
-        if sup_files:
-            st.info("Loading additional suppression files…")
-            extra_suppression = load_suppression_data(sup_files)
-            for log in extra_suppression["logs"]:
+    if st.button("Run Cleaning"):
+        if not clean_files:
+            st.error("Please upload at least one file to clean.")
+        elif enable_tcpa and not (TCPA_USER and TCPA_PASS):
+            st.error("TCPA credentials are not configured on the server. Contact the administrator.")
+        else:
+            start = datetime.now()
+
+            st.info("Loading Internal DNC list…")
+            internal_dnc = load_internal_dnc()
+            for log in internal_dnc["logs"]:
                 st.write(log)
 
-        st.info("Running suppression passes…")
-        summary_df, logs, clean_paths, tcpa_internal_paths, dnc_paths = process_files(
-            clean_files, internal_dnc, extra_suppression
-        )
-        for log in logs:
-            st.write(log)
+            extra_suppression = {"emails": set(), "phones": set(), "domains": set(), "logs": []}
+            if sup_files:
+                st.info("Loading additional suppression files…")
+                extra_suppression = load_suppression_data(sup_files)
+                for log in extra_suppression["logs"]:
+                    st.write(log)
 
-        if enable_tcpa:
-            st.info("Running TCPA phone scrub…")
-            summary_df = tcpa_scrub_cleaned_files(
-                clean_paths, tcpa_internal_paths, dnc_paths, summary_df, TCPA_USER, TCPA_PASS
+            st.info("Running suppression passes…")
+            summary_df, logs, clean_paths, tcpa_internal_paths, dnc_paths = process_files(
+                clean_files, internal_dnc, extra_suppression
+            )
+            for log in logs:
+                st.write(log)
+
+            if enable_tcpa:
+                st.info("Running TCPA phone scrub…")
+                summary_df = tcpa_scrub_cleaned_files(
+                    clean_paths, tcpa_internal_paths, dnc_paths, summary_df, TCPA_USER, TCPA_PASS
+                )
+
+            st.info("Preparing ZIP…")
+            zip_buffer = io.BytesIO()
+            with ZipFile(zip_buffer, "w") as zf:
+                for name, path in clean_paths.items():
+                    zf.write(path, arcname=f"CLEAR_{name}")
+                for name, path in tcpa_internal_paths.items():
+                    if os.path.exists(path) and os.path.getsize(path) > 0:
+                        zf.write(path, arcname=f"TCPA+Internal_{name}")
+                for name, path in dnc_paths.items():
+                    if os.path.exists(path) and os.path.getsize(path) > 0:
+                        zf.write(path, arcname=f"DNC_{name}")
+                zf.writestr("_Cleaning_Summary.csv", summary_df.to_csv(index=False))
+            zip_buffer.seek(0)
+
+            for p in list(clean_paths.values()) + list(tcpa_internal_paths.values()) + list(dnc_paths.values()):
+                try: os.remove(p)
+                except: pass
+
+            st.subheader("📊 Summary")
+            st.dataframe(summary_df)
+
+            st.download_button(
+                "⬇️ Download Cleaned Files (ZIP)",
+                data=zip_buffer,
+                file_name="Cleaned_Files.zip",
+                mime="application/zip"
             )
 
-        st.info("Preparing ZIP…")
-        zip_buffer = io.BytesIO()
-        with ZipFile(zip_buffer, "w") as zf:
-            for name, path in clean_paths.items():
-                zf.write(path, arcname=f"CLEAR_{name}")
-            for name, path in tcpa_internal_paths.items():
-                if os.path.exists(path) and os.path.getsize(path) > 0:
-                    zf.write(path, arcname=f"TCPA+Internal_{name}")
-            for name, path in dnc_paths.items():
-                if os.path.exists(path) and os.path.getsize(path) > 0:
-                    zf.write(path, arcname=f"DNC_{name}")
-            zf.writestr("_Cleaning_Summary.csv", summary_df.to_csv(index=False))
-        zip_buffer.seek(0)
+            st.success(f"✨ Done! Total time: {datetime.now() - start}")
 
-        for p in list(clean_paths.values()) + list(tcpa_internal_paths.values()) + list(dnc_paths.values()):
-            try: os.remove(p)
-            except: pass
 
-        st.subheader("📊 Summary")
-        st.dataframe(summary_df)
+# ════════════════════════════════════════════════════════════════
+# TAB 2 — DNC MANAGER
+# ════════════════════════════════════════════════════════════════
+with tab_dnc:
+    st.subheader("Add to Internal DNC")
+
+    with st.form("dnc_add_form", clear_on_submit=True):
+        col_type, col_val, col_who = st.columns([1, 2, 1])
+        entry_type = col_type.selectbox("Type", ["email", "phone", "domain"], key="dnc_type")
+        entry_val  = col_val.text_input("Value", placeholder="e.g. john@acme.com  /  7325551234  /  spammydomain.com")
+        added_by   = col_who.text_input("Your name", placeholder="e.g. Muqsit")
+        notes      = st.text_input("Notes (optional)", placeholder="e.g. complaint received, unsubscribed")
+        submitted  = st.form_submit_button("➕ Add to DNC")
+
+    if submitted:
+        if not entry_val.strip():
+            st.warning("Enter a value.")
+        elif not added_by.strip():
+            st.warning("Enter your name.")
+        else:
+            ok, msg = dnc_add_entry(entry_type, entry_val.strip(), added_by.strip(), notes.strip())
+            if ok:
+                st.success(msg)
+            else:
+                st.error(msg)
+
+    st.divider()
+    st.subheader("DNC Entries")
+
+    dnc_df = dnc_get_all_entries()
+    if dnc_df.empty:
+        st.info("No manual DNC entries yet.")
+    else:
+        # summary counts
+        counts = dnc_df["type"].value_counts()
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Emails",  f"{counts.get('email',  0):,}")
+        c2.metric("Phones",  f"{counts.get('phone',  0):,}")
+        c3.metric("Domains", f"{counts.get('domain', 0):,}")
+
+        # filter
+        filter_type = st.selectbox("Filter by type", ["all", "email", "phone", "domain"], key="dnc_filter")
+        show_df = dnc_df if filter_type == "all" else dnc_df[dnc_df["type"] == filter_type]
+        st.dataframe(show_df, use_container_width=True, hide_index=True)
 
         st.download_button(
-            "⬇️ Download Cleaned Files (ZIP)",
-            data=zip_buffer,
-            file_name="Cleaned_Files.zip",
-            mime="application/zip"
+            "⬇️ Download as CSV",
+            data=dnc_to_csv_bytes(None if filter_type == "all" else filter_type),
+            file_name=f"dnc_additions{'_' + filter_type if filter_type != 'all' else ''}.csv",
+            mime="text/csv",
+            key="dnc_download_csv",
         )
 
-        st.success(f"✨ Done! Total time: {datetime.now() - start}")
 
-# ── Admin panel ───────────────────────────────────────────────────────────────
-st.divider()
-with st.expander("🔧 Admin"):
+# ════════════════════════════════════════════════════════════════
+# TAB 3 — ADMIN
+# ════════════════════════════════════════════════════════════════
+with tab_admin:
     if not ADMIN_PASSWORD:
         st.warning("ADMIN_PASSWORD env var is not set — admin panel is disabled.")
     else:
         pwd = st.text_input("Admin password", type="password", key="admin_pwd")
         admin_ok = pwd == ADMIN_PASSWORD
 
-        # ── Refresh DNC files ────────────────────────────────────────────────
-        st.markdown("#### Refresh Internal DNC Files")
-        if st.button("Refresh from Google Drive"):
+        # ── DNC: Migrate CSVs → DB ───────────────────────────────────────────
+        st.markdown("#### Migrate CSV DNC Files → SQLite DB")
+        st.caption(
+            "One-time import of Emails.csv / Phones.csv / Domains.csv into the DNC additions DB. "
+            "Safe to re-run — duplicates are skipped. After migrating, Drive sync is no longer needed."
+        )
+        if st.button("Migrate CSV Files to DB", key="btn_migrate"):
+            if not admin_ok:
+                st.error("Incorrect password.")
+            else:
+                with st.spinner("Migrating…"):
+                    total, logs = dnc_migrate_csvs()
+                for log in logs:
+                    st.write(log)
+                st.success(f"Migration complete — {total:,} new entries added to DB.")
+
+        st.divider()
+
+        # ── Refresh DNC files from Drive (legacy) ────────────────────────────
+        st.markdown("#### Refresh Internal DNC CSV Files from Google Drive")
+        st.caption("Legacy — will be phased out once CSV files are migrated to the DB above.")
+        if st.button("Refresh from Google Drive", key="btn_refresh_drive"):
             if not admin_ok:
                 st.error("Incorrect password.")
             else:
@@ -845,22 +1072,15 @@ with st.expander("🔧 Admin"):
                 dnc = load_internal_dnc()
                 v = lookup_val.strip()
                 found = []
-
-                # Email exact match
                 cleaned_email = clean_email(v)
                 if cleaned_email and cleaned_email in dnc["emails"]:
-                    found.append("✅ **Email** — matched in Emails.csv")
-
-                # Domain match (either bare domain or extracted from email)
+                    found.append("✅ **Email** — matched in DNC lists")
                 cleaned_domain = clean_domain(v)
                 if cleaned_domain and cleaned_domain in dnc["domains"]:
-                    found.append(f"✅ **Domain** (`{cleaned_domain}`) — matched in Domains.csv")
-
-                # Phone match
+                    found.append(f"✅ **Domain** (`{cleaned_domain}`) — matched in DNC lists")
                 cleaned_phone = clean_phone(v)
                 if cleaned_phone and cleaned_phone in dnc["phones"]:
-                    found.append(f"✅ **Phone** (`{cleaned_phone}`) — matched in Phones.csv")
-
+                    found.append(f"✅ **Phone** (`{cleaned_phone}`) — matched in DNC lists")
                 if found:
                     for line in found:
                         st.markdown(line)
@@ -944,3 +1164,50 @@ with st.expander("🔧 Admin"):
                             st.warning("No result returned for this number.")
                     except Exception as exc:
                         st.error(f"API error: {exc}")
+
+        st.divider()
+
+        # ── Download DBs ─────────────────────────────────────────────────────
+        st.markdown("#### Download Databases")
+        db_defs = [
+            ("TCPA Cache",     TCPA_CACHE_DB,    "tcpa_cache"),
+            ("DNC Additions",  DNC_ADDITIONS_DB, "dnc_additions"),
+        ]
+        for label, db_path, stem in db_defs:
+            st.markdown(f"**{label}** — `{db_path}`")
+            if not os.path.exists(db_path):
+                st.caption("File not found on disk.")
+                continue
+            size_mb = os.path.getsize(db_path) / 1024 / 1024
+            st.caption(f"{size_mb:.1f} MB")
+            dl1, dl2 = st.columns(2)
+            if admin_ok:
+                dl1.download_button(
+                    f"⬇️ {stem}.db",
+                    data=db_as_bytes(db_path),
+                    file_name=f"{stem}.db",
+                    mime="application/octet-stream",
+                    key=f"dl_db_{stem}",
+                )
+                # Build CSV in memory
+                try:
+                    con = sqlite3.connect(db_path)
+                    tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+                    if tables:
+                        df_all = pd.concat(
+                            [pd.read_sql(f"SELECT * FROM {t}", con).assign(_table=t) for t in tables],
+                            ignore_index=True
+                        )
+                        csv_bytes = df_all.to_csv(index=False).encode()
+                        dl2.download_button(
+                            f"⬇️ {stem}.csv",
+                            data=csv_bytes,
+                            file_name=f"{stem}.csv",
+                            mime="text/csv",
+                            key=f"dl_csv_{stem}",
+                        )
+                    con.close()
+                except Exception as e:
+                    dl2.warning(f"CSV export failed: {e}")
+            else:
+                st.caption("Enter admin password above to enable downloads.")
