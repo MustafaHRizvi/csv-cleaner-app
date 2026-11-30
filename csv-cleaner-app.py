@@ -1109,58 +1109,6 @@ with tab_admin:
         pwd = st.text_input("Admin password", type="password", key="admin_pwd")
         admin_ok = pwd == ADMIN_PASSWORD
 
-        # ── DNC: Download DB from Drive ──────────────────────────────────────
-        st.markdown("#### Seed DNC Additions DB from Google Drive")
-        st.caption("Downloads `dnc_additions.db` from Drive directly to the persistent disk — no browser memory involved.")
-        if st.button("Download DNC DB from Google Drive", key="btn_refresh_dnc_db"):
-            if not admin_ok:
-                st.error("Incorrect password.")
-            else:
-                with st.spinner("Downloading dnc_additions.db from Google Drive…"):
-                    ok, msg = refresh_dnc_additions_from_drive()
-                if ok:
-                    st.success(msg)
-                else:
-                    st.error(f"Download failed: {msg}")
-
-        st.divider()
-
-        # ── DNC: Migrate CSVs → DB ───────────────────────────────────────────
-        st.markdown("#### Migrate CSV DNC Files → SQLite DB")
-        st.caption(
-            "One-time import of Emails.csv / Phones.csv / Domains.csv into the DNC additions DB. "
-            "Safe to re-run — duplicates are skipped. After migrating, Drive sync is no longer needed."
-        )
-        if st.button("Migrate CSV Files to DB", key="btn_migrate"):
-            if not admin_ok:
-                st.error("Incorrect password.")
-            else:
-                with st.spinner("Migrating…"):
-                    total, logs = dnc_migrate_csvs()
-                for log in logs:
-                    st.write(log)
-                st.success(f"Migration complete — {total:,} new entries added to DB.")
-
-        st.divider()
-
-        # ── Refresh DNC files from Drive (legacy) ────────────────────────────
-        st.markdown("#### Refresh Internal DNC CSV Files from Google Drive")
-        st.caption("Legacy — will be phased out once CSV files are migrated to the DB above.")
-        if st.button("Refresh from Google Drive", key="btn_refresh_drive"):
-            if not admin_ok:
-                st.error("Incorrect password.")
-            else:
-                with st.spinner("Downloading files from Google Drive…"):
-                    ok, results, _ = refresh_internal_dnc_from_drive()
-                if results:
-                    st.dataframe(pd.DataFrame(results), use_container_width=True, hide_index=True)
-                if ok:
-                    st.success("Internal DNC files updated successfully.")
-                else:
-                    st.error("One or more files failed to download — see table above.")
-
-        st.divider()
-
         # ── Internal DNC lookup ──────────────────────────────────────────────
         st.markdown("#### Look Up a Contact in Internal DNC Lists")
         lookup_val = st.text_input(
@@ -1206,18 +1154,6 @@ with tab_admin:
                     st.success(msg)
                 else:
                     st.error(f"Download failed: {msg}")
-        st.markdown("**Cache stats:**")
-        stats = cache_stats()
-        if not stats.get("exists"):
-            st.info(f"Cache DB not found at: `{TCPA_CACHE_DB}`")
-        elif "error" in stats:
-            st.warning(f"Cache DB error: {stats['error']}")
-        else:
-            col1, col2, col3 = st.columns(3)
-            col1.metric("Total phones", f"{stats['total']:,}")
-            col2.metric(f"Fresh (≤{TCPA_CACHE_TTL}d)", f"{stats['fresh']:,}")
-            col3.metric("Stale", f"{stats['total'] - stats['fresh']:,}")
-            st.caption(f"Date range: {stats['min_date']} → {stats['max_date']}  |  DB: `{TCPA_CACHE_DB}`")
 
         st.divider()
 
@@ -1269,41 +1205,6 @@ with tab_admin:
                             st.warning("No result returned for this number.")
                     except Exception as exc:
                         st.error(f"API error: {exc}")
-
-        st.divider()
-
-        # ── Upload DB ────────────────────────────────────────────────────────
-        st.markdown("#### Upload Database to Disk")
-        st.caption("Use this to seed or replace a DB file on the persistent disk (e.g. initial dnc_additions.db upload).")
-        upload_target = st.selectbox(
-            "Target", ["dnc_additions.db", "tcpa_cache.db"], key="upload_db_target"
-        )
-        uploaded_db = st.file_uploader("Select .db file", type=["db"], key="upload_db_file")
-        if st.button("Upload to Render disk", key="btn_upload_db"):
-            if not admin_ok:
-                st.error("Incorrect password.")
-            elif not uploaded_db:
-                st.warning("Select a file first.")
-            else:
-                target_path = DNC_ADDITIONS_DB if upload_target == "dnc_additions.db" else TCPA_CACHE_DB
-                try:
-                    dir_path = os.path.dirname(target_path)
-                    if dir_path:
-                        os.makedirs(dir_path, exist_ok=True)
-                    tmp_path = target_path + ".uploading"
-                    with open(tmp_path, "wb") as f:
-                        CHUNK = 4 * 1024 * 1024  # 4 MB chunks
-                        uploaded_db.seek(0)
-                        while True:
-                            chunk = uploaded_db.read(CHUNK)
-                            if not chunk:
-                                break
-                            f.write(chunk)
-                    os.replace(tmp_path, target_path)
-                    size_mb = os.path.getsize(target_path) / 1024 / 1024
-                    st.success(f"Written {size_mb:.1f} MB → `{target_path}`")
-                except Exception as exc:
-                    st.error(f"Upload failed: {exc}")
 
         st.divider()
 
