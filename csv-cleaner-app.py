@@ -962,66 +962,109 @@ def tcpa_scrub_cleaned_files(clean_paths, tcpa_internal_paths, dnc_paths, summar
 # ============================================================
 # STREAMLIT UI
 # ============================================================
-st.set_page_config(page_title="CSV Cleaner", layout="wide", page_icon="🧹")
+st.set_page_config(page_title="CSV Cleaner", layout="wide")
 
 st.markdown("""
 <style>
-/* ── Fonts ── */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+/* ── Tokens: light ── */
+:root {
+    --bg:          #f8f9fb;
+    --surface:     #ffffff;
+    --border:      #e2e8f0;
+    --border-input:#cbd5e1;
+    --text-primary:#0f172a;
+    --text-secondary:#475569;
+    --text-muted:  #94a3b8;
+    --accent:      #2563eb;
+    --accent-hover:#1d4ed8;
+    --accent-dark: #1e40af;
+    --btn-dark-bg: #1e293b;
+    --btn-dark-hover:#334155;
+}
+
+/* ── Tokens: dark (system) ── */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --bg:          #0f1117;
+        --surface:     #1a1d27;
+        --border:      #2d3348;
+        --border-input:#3d4460;
+        --text-primary:#f1f5f9;
+        --text-secondary:#94a3b8;
+        --text-muted:  #64748b;
+        --btn-dark-bg: #2d3348;
+        --btn-dark-hover:#3d4460;
+    }
+}
+
+/* ── Tokens: explicit dark ── */
+:root[data-theme="dark"] {
+    --bg:          #0f1117;
+    --surface:     #1a1d27;
+    --border:      #2d3348;
+    --border-input:#3d4460;
+    --text-primary:#f1f5f9;
+    --text-secondary:#94a3b8;
+    --text-muted:  #64748b;
+    --btn-dark-bg: #2d3348;
+    --btn-dark-hover:#3d4460;
+}
 
 html, body, [class*="css"] {
     font-family: 'Inter', sans-serif;
 }
 
-/* ── Page background ── */
 .stApp {
-    background-color: #f8f9fb;
+    background-color: var(--bg) !important;
 }
 
-/* ── Hide default Streamlit chrome ── */
 #MainMenu, footer, header { visibility: hidden; }
 
-/* ── Page header ── */
-h1 {
-    font-size: 1.6rem !important;
+/* ── Typography ── */
+h1, h2, h3 {
+    color: var(--text-primary) !important;
     font-weight: 700 !important;
-    color: #0f172a !important;
     letter-spacing: -0.02em;
-    padding-bottom: 0.25rem;
 }
-
-/* ── Subheaders ── */
-h2, h3 {
-    font-size: 1rem !important;
+h2 { font-size: 1.35rem !important; font-weight: 700 !important; }
+h3 { font-size: 1rem !important; font-weight: 600 !important; }
+h4 {
+    font-size: 0.72rem !important;
     font-weight: 600 !important;
-    color: #1e293b !important;
-    letter-spacing: -0.01em;
+    color: var(--text-secondary) !important;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-top: 0.1rem !important;
+    margin-bottom: 0.5rem !important;
 }
 
 /* ── Tabs ── */
 .stTabs [data-baseweb="tab-list"] {
     gap: 0;
-    border-bottom: 2px solid #e2e8f0;
+    border-bottom: 1px solid var(--border);
     background: transparent;
     padding-bottom: 0;
 }
 .stTabs [data-baseweb="tab"] {
-    font-size: 0.85rem;
+    font-size: 0.84rem;
     font-weight: 500;
-    color: #64748b;
-    padding: 0.6rem 1.2rem;
+    color: var(--text-secondary);
+    padding: 0.55rem 1.1rem;
     border-radius: 0;
     border-bottom: 2px solid transparent;
-    margin-bottom: -2px;
+    margin-bottom: -1px;
     background: transparent !important;
+    transition: color 0.1s;
 }
 .stTabs [aria-selected="true"] {
-    color: #2563eb !important;
-    border-bottom: 2px solid #2563eb !important;
+    color: var(--accent) !important;
+    border-bottom: 2px solid var(--accent) !important;
     font-weight: 600;
 }
 .stTabs [data-baseweb="tab"]:hover {
-    color: #2563eb !important;
+    color: var(--accent) !important;
     background: transparent !important;
 }
 .stTabs [data-baseweb="tab-panel"] {
@@ -1030,137 +1073,131 @@ h2, h3 {
 
 /* ── Buttons ── */
 .stButton > button {
-    background-color: #2563eb;
-    color: white;
+    background-color: var(--accent);
+    color: #fff;
     font-weight: 500;
-    font-size: 0.85rem;
-    padding: 0.45rem 1.1rem;
-    border-radius: 6px;
+    font-size: 0.84rem;
+    padding: 0.42rem 1rem;
+    border-radius: 5px;
     border: none;
-    transition: background 0.15s ease;
+    transition: background 0.12s;
+    letter-spacing: 0.01em;
 }
 .stButton > button:hover {
-    background-color: #1d4ed8;
-    color: white;
+    background-color: var(--accent-hover) !important;
+    color: #fff;
     border: none;
 }
 .stButton > button:active, .stButton > button:focus {
-    background-color: #1e40af;
-    color: white;
+    background-color: var(--accent-dark) !important;
+    color: #fff;
     border: none;
     box-shadow: none;
 }
 
-/* ── Download button ── */
 .stDownloadButton > button {
-    background-color: #0f172a;
-    color: white;
+    background-color: var(--btn-dark-bg);
+    color: var(--text-primary);
     font-weight: 500;
-    font-size: 0.85rem;
-    padding: 0.45rem 1.1rem;
-    border-radius: 6px;
-    border: none;
+    font-size: 0.84rem;
+    padding: 0.42rem 1rem;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    transition: background 0.12s;
 }
 .stDownloadButton > button:hover {
-    background-color: #1e293b;
-    color: white;
-    border: none;
+    background-color: var(--btn-dark-hover) !important;
+    color: var(--text-primary);
+    border: 1px solid var(--border);
 }
 
 /* ── Inputs ── */
 .stTextInput > div > div > input,
-.stSelectbox > div > div,
 .stTextArea textarea {
     font-size: 0.875rem;
-    border-radius: 6px;
-    border: 1px solid #cbd5e1;
-    background: #ffffff;
-    color: #0f172a;
+    border-radius: 5px;
+    border: 1px solid var(--border-input) !important;
+    background: var(--surface) !important;
+    color: var(--text-primary) !important;
 }
 .stTextInput > div > div > input:focus,
 .stTextArea textarea:focus {
-    border-color: #2563eb;
-    box-shadow: 0 0 0 2px rgba(37,99,235,0.15);
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 2px rgba(37,99,235,0.12) !important;
 }
 
 /* ── File uploader ── */
 [data-testid="stFileUploader"] {
-    background: #ffffff;
-    border: 1.5px dashed #cbd5e1;
-    border-radius: 8px;
-    padding: 1rem;
+    background: var(--surface);
+    border: 1.5px dashed var(--border-input);
+    border-radius: 7px;
+    padding: 0.75rem 1rem;
 }
 [data-testid="stFileUploader"]:hover {
-    border-color: #2563eb;
+    border-color: var(--accent);
 }
 
 /* ── Metrics ── */
 [data-testid="stMetric"] {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
-    padding: 0.9rem 1.1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 0.85rem 1.1rem;
 }
 [data-testid="stMetricLabel"] {
-    font-size: 0.75rem !important;
-    font-weight: 500 !important;
-    color: #64748b !important;
+    font-size: 0.72rem !important;
+    font-weight: 600 !important;
+    color: var(--text-secondary) !important;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.07em;
 }
 [data-testid="stMetricValue"] {
     font-size: 1.5rem !important;
     font-weight: 700 !important;
-    color: #0f172a !important;
+    color: var(--text-primary) !important;
 }
+[data-testid="stMetricDelta"] { display: none; }
 
 /* ── Alerts ── */
 .stAlert {
-    border-radius: 6px;
+    border-radius: 5px;
     font-size: 0.875rem;
 }
 
 /* ── Dataframe ── */
 [data-testid="stDataFrame"] {
-    border-radius: 8px;
-    border: 1px solid #e2e8f0;
+    border-radius: 7px;
+    border: 1px solid var(--border);
     overflow: hidden;
 }
 
 /* ── Divider ── */
 hr {
-    border-color: #e2e8f0 !important;
-    margin: 1.25rem 0 !important;
+    border-color: var(--border) !important;
+    margin: 1.1rem 0 !important;
 }
 
 /* ── Captions ── */
 .stCaption, small {
-    color: #64748b !important;
+    color: var(--text-muted) !important;
     font-size: 0.8rem !important;
 }
 
 /* ── Checkbox ── */
 .stCheckbox label {
     font-size: 0.875rem;
-    color: #1e293b;
+    color: var(--text-primary);
 }
 
-/* ── Section headers (markdown h4) ── */
-h4 {
-    font-size: 0.875rem !important;
-    font-weight: 600 !important;
-    color: #1e293b !important;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    margin-top: 0.25rem !important;
-}
+/* ── Password input eye icon color fix in dark ── */
+[data-testid="stTextInputRootElement"] button svg { color: var(--text-secondary); }
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown("## 🧹 CSV Cleaner")
+st.markdown("## CSV Cleaner")
 st.caption("Upload, suppress, and TCPA-scrub contact lists.")
 
-tab_clean, tab_dnc, tab_admin = st.tabs(["📂  Clean Files", "🚫  DNC Manager", "🔧  Admin"])
+tab_clean, tab_dnc, tab_admin = st.tabs(["Clean Files", "DNC Manager", "Admin"])
 
 
 # ════════════════════════════════════════════════════════════════
@@ -1237,7 +1274,7 @@ with tab_clean:
             st.dataframe(summary_df, use_container_width=True, hide_index=True)
 
             st.download_button(
-                "⬇️ Download Cleaned Files (ZIP)",
+                "Download Cleaned Files (ZIP)",
                 data=zip_buffer,
                 file_name="Cleaned_Files.zip",
                 mime="application/zip"
@@ -1320,7 +1357,7 @@ with tab_dnc:
             st.dataframe(preview_df, use_container_width=True, hide_index=True)
 
             st.download_button(
-                "⬇️ Download as CSV",
+                "Download as CSV",
                 data=dnc_to_csv_bytes(ft),
                 file_name=f"dnc_additions{'_' + filter_type if filter_type != 'all' else ''}.csv",
                 mime="text/csv",
@@ -1356,13 +1393,13 @@ with tab_admin:
                 found = []
                 cleaned_email = clean_email(v)
                 if cleaned_email and cleaned_email in dnc["emails"]:
-                    found.append("✅ **Email** — matched in DNC lists")
+                    found.append("**Email** — matched in DNC lists")
                 cleaned_domain = clean_domain(v)
                 if cleaned_domain and cleaned_domain in dnc["domains"]:
-                    found.append(f"✅ **Domain** (`{cleaned_domain}`) — matched in DNC lists")
+                    found.append(f"**Domain** (`{cleaned_domain}`) — matched in DNC lists")
                 cleaned_phone = normalize_phone_e164(v)
                 if cleaned_phone and cleaned_phone in dnc["phones"]:
-                    found.append(f"✅ **Phone** (`{cleaned_phone}`) — matched in DNC lists")
+                    found.append(f"**Phone** (`{cleaned_phone}`) — matched in DNC lists")
                 if found:
                     for line in found:
                         st.markdown(line)
@@ -1388,7 +1425,7 @@ with tab_admin:
 
         # ── Seed DNC Additions DB from Google Drive ──────────────────────────
         st.markdown("#### Seed DNC Additions DB from Google Drive")
-        if st.button("⬇️ Seed DNC Additions DB from Google Drive", key="btn_seed_dnc"):
+        if st.button("Seed DNC Additions DB from Google Drive", key="btn_seed_dnc"):
             if not admin_ok:
                 st.error("Incorrect password.")
             else:
@@ -1442,9 +1479,9 @@ with tab_admin:
                                 if result.get("on_tcpa")        == "Y": vals.append("tcpa_litigator")
                                 if result.get("on_complainers") == "Y": vals.append("complainer")
                             label = ";".join(vals) if vals else "flagged"
-                            st.error(f"🚫 **Flagged** — `{label}`")
+                            st.error(f"Flagged — `{label}`")
                         elif result:
-                            st.success("✅ **Clean** — not found on any TCPA list.")
+                            st.success("Clean — not found on any TCPA list.")
                         else:
                             st.warning("No result returned for this number.")
                     except Exception as exc:
@@ -1468,7 +1505,7 @@ with tab_admin:
             dl1, dl2 = st.columns(2)
             if admin_ok:
                 dl1.download_button(
-                    f"⬇️ {stem}.db",
+                    f"Download {stem}.db",
                     data=db_as_bytes(db_path),
                     file_name=f"{stem}.db",
                     mime="application/octet-stream",
