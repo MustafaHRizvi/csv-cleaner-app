@@ -17,6 +17,22 @@ TCPA_USER       = os.environ.get("TCPA_USER", "")
 TCPA_PASS       = os.environ.get("TCPA_PASS", "")
 ADMIN_PASSWORD  = os.environ.get("ADMIN_PASSWORD", "")
 
+# DNC user accounts: JSON map of {"username": "password"} stored in env var
+# e.g. DNC_USERS='{"muqsit":"pass1","sarah":"pass2"}'
+def _load_dnc_users() -> dict:
+    raw = os.environ.get("DNC_USERS", "")
+    if not raw:
+        return {}
+    try:
+        users = json.loads(raw)
+        return {str(k).strip().lower(): str(v) for k, v in users.items()}
+    except Exception:
+        return {}
+
+def dnc_check_login(username: str, password: str) -> bool:
+    users = _load_dnc_users()
+    return bool(users) and users.get(username.strip().lower()) == password
+
 # TCPA cache SQLite DB on persistent disk (set TCPA_CACHE_DB env var on Render)
 _SCRIPT_DIR_APP  = os.path.dirname(os.path.abspath(__file__))
 TCPA_CACHE_DB    = os.environ.get("TCPA_CACHE_DB", os.path.join(_SCRIPT_DIR_APP, "tcpa_cache.db"))
@@ -960,54 +976,79 @@ with tab_clean:
 # TAB 2 — DNC MANAGER
 # ════════════════════════════════════════════════════════════════
 with tab_dnc:
-    st.subheader("Add to Internal DNC")
+    users_configured = bool(_load_dnc_users())
 
-    with st.form("dnc_add_form", clear_on_submit=True):
-        col_type, col_val, col_who = st.columns([1, 2, 1])
-        entry_type = col_type.selectbox("Type", ["email", "phone", "domain"], key="dnc_type")
-        entry_val  = col_val.text_input("Value", placeholder="e.g. john@acme.com  /  7325551234  /  spammydomain.com")
-        added_by   = col_who.text_input("Your name", placeholder="e.g. Muqsit")
-        notes      = st.text_input("Notes (optional)", placeholder="e.g. complaint received, unsubscribed")
-        submitted  = st.form_submit_button("➕ Add to DNC")
-
-    if submitted:
-        if not entry_val.strip():
-            st.warning("Enter a value.")
-        elif not added_by.strip():
-            st.warning("Enter your name.")
-        else:
-            ok, msg = dnc_add_entry(entry_type, entry_val.strip(), added_by.strip(), notes.strip())
-            if ok:
-                st.success(msg)
-            else:
-                st.error(msg)
-
-    st.divider()
-    st.subheader("DNC Entries")
-
-    dnc_df = dnc_get_all_entries()
-    if dnc_df.empty:
-        st.info("No manual DNC entries yet.")
-    else:
-        # summary counts
-        counts = dnc_df["type"].value_counts()
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Emails",  f"{counts.get('email',  0):,}")
-        c2.metric("Phones",  f"{counts.get('phone',  0):,}")
-        c3.metric("Domains", f"{counts.get('domain', 0):,}")
-
-        # filter
-        filter_type = st.selectbox("Filter by type", ["all", "email", "phone", "domain"], key="dnc_filter")
-        show_df = dnc_df if filter_type == "all" else dnc_df[dnc_df["type"] == filter_type]
-        st.dataframe(show_df, use_container_width=True, hide_index=True)
-
-        st.download_button(
-            "⬇️ Download as CSV",
-            data=dnc_to_csv_bytes(None if filter_type == "all" else filter_type),
-            file_name=f"dnc_additions{'_' + filter_type if filter_type != 'all' else ''}.csv",
-            mime="text/csv",
-            key="dnc_download_csv",
+    if not users_configured:
+        st.warning(
+            "DNC user accounts are not configured. "
+            "Set the `DNC_USERS` environment variable on Render as a JSON map, e.g. "
+            '`{"muqsit":"pass123","sarah":"pass456"}`'
         )
+    elif not st.session_state.get("dnc_user"):
+        # ── Login form ───────────────────────────────────────────
+        st.subheader("🔐 DNC Manager Login")
+        with st.form("dnc_login_form"):
+            login_user = st.text_input("Username")
+            login_pass = st.text_input("Password", type="password")
+            login_btn  = st.form_submit_button("Log in")
+        if login_btn:
+            if dnc_check_login(login_user, login_pass):
+                st.session_state["dnc_user"] = login_user.strip().lower()
+                st.rerun()
+            else:
+                st.error("Incorrect username or password.")
+    else:
+        # ── Logged-in view ───────────────────────────────────────
+        dnc_username = st.session_state["dnc_user"]
+        col_title, col_logout = st.columns([6, 1])
+        col_title.subheader("Add to Internal DNC")
+        if col_logout.button("Log out", key="dnc_logout"):
+            del st.session_state["dnc_user"]
+            st.rerun()
+
+        st.caption(f"Logged in as **{dnc_username}** — entries will be attributed to this account.")
+
+        with st.form("dnc_add_form", clear_on_submit=True):
+            col_type, col_val = st.columns([1, 3])
+            entry_type = col_type.selectbox("Type", ["email", "phone", "domain"], key="dnc_type")
+            entry_val  = col_val.text_input("Value", placeholder="e.g. john@acme.com  /  7325551234  /  spammydomain.com")
+            notes      = st.text_input("Notes (optional)", placeholder="e.g. complaint received, unsubscribed")
+            submitted  = st.form_submit_button("➕ Add to DNC")
+
+        if submitted:
+            if not entry_val.strip():
+                st.warning("Enter a value.")
+            else:
+                ok, msg = dnc_add_entry(entry_type, entry_val.strip(), dnc_username, notes.strip())
+                if ok:
+                    st.success(msg)
+                else:
+                    st.error(msg)
+
+        st.divider()
+        st.subheader("DNC Entries")
+
+        dnc_df = dnc_get_all_entries()
+        if dnc_df.empty:
+            st.info("No manual DNC entries yet.")
+        else:
+            counts = dnc_df["type"].value_counts()
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Emails",  f"{counts.get('email',  0):,}")
+            c2.metric("Phones",  f"{counts.get('phone',  0):,}")
+            c3.metric("Domains", f"{counts.get('domain', 0):,}")
+
+            filter_type = st.selectbox("Filter by type", ["all", "email", "phone", "domain"], key="dnc_filter")
+            show_df = dnc_df if filter_type == "all" else dnc_df[dnc_df["type"] == filter_type]
+            st.dataframe(show_df, use_container_width=True, hide_index=True)
+
+            st.download_button(
+                "⬇️ Download as CSV",
+                data=dnc_to_csv_bytes(None if filter_type == "all" else filter_type),
+                file_name=f"dnc_additions{'_' + filter_type if filter_type != 'all' else ''}.csv",
+                mime="text/csv",
+                key="dnc_download_csv",
+            )
 
 
 # ════════════════════════════════════════════════════════════════
