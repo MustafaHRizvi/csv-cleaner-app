@@ -1224,6 +1224,28 @@ with tab_admin:
 
         st.divider()
 
+        # ── Upload DB ────────────────────────────────────────────────────────
+        st.markdown("#### Upload Database to Disk")
+        st.caption("Use this to seed or replace a DB file on the persistent disk (e.g. initial dnc_additions.db upload).")
+        upload_target = st.selectbox(
+            "Target", ["dnc_additions.db", "tcpa_cache.db"], key="upload_db_target"
+        )
+        uploaded_db = st.file_uploader("Select .db file", type=["db"], key="upload_db_file")
+        if st.button("Upload to Render disk", key="btn_upload_db"):
+            if not admin_ok:
+                st.error("Incorrect password.")
+            elif not uploaded_db:
+                st.warning("Select a file first.")
+            else:
+                target_path = DNC_ADDITIONS_DB if upload_target == "dnc_additions.db" else TCPA_CACHE_DB
+                os.makedirs(os.path.dirname(target_path), exist_ok=True)
+                with open(target_path, "wb") as f:
+                    f.write(uploaded_db.getbuffer())
+                size_mb = os.path.getsize(target_path) / 1024 / 1024
+                st.success(f"Written {size_mb:.1f} MB → `{target_path}`")
+
+        st.divider()
+
         # ── Download DBs ─────────────────────────────────────────────────────
         st.markdown("#### Download Databases")
         db_defs = [
