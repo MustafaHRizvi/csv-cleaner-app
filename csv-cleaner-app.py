@@ -11,17 +11,15 @@ st.markdown("## Clean Files")
 st.markdown("Upload CSVs to suppress against the internal DNC list and optional extra suppression files.")
 st.markdown("---")
 
-col1, col2 = st.columns([2, 1])
-with col1:
-    st.markdown("#### Files to Clean")
-    files_to_clean = st.file_uploader(
-        "Upload CSV files", type=["csv"], accept_multiple_files=True, key="clean_files"
-    )
-with col2:
-    st.markdown("#### Suppression Files *(optional)*")
-    suppression_files = st.file_uploader(
-        "Upload extra suppression CSVs", type=["csv"], accept_multiple_files=True, key="sup_files"
-    )
+st.markdown("#### Files to Clean")
+files_to_clean = st.file_uploader(
+    "Upload CSV files", type=["csv"], accept_multiple_files=True, key="clean_files"
+)
+
+st.markdown("#### Suppression Files *(optional)*")
+suppression_files = st.file_uploader(
+    "Upload extra suppression CSVs", type=["csv"], accept_multiple_files=True, key="sup_files"
+)
 
 run_tcpa = st.checkbox(
     "Also scrub against TCPA Litigator List (phone numbers only)",
