@@ -2,6 +2,7 @@ import os, re, io, gc, json, tempfile, csv, sqlite3
 import requests
 import pandas as pd
 import tldextract
+import phonenumbers
 import streamlit as st
 from zipfile import ZipFile
 from datetime import datetime, date, timedelta
@@ -80,7 +81,7 @@ def _dnc_conn():
 def dnc_add_entry(entry_type: str, value: str, added_by: str, notes: str = "") -> tuple[bool, str]:
     """Normalise and insert one entry. Returns (ok, message)."""
     normalise = {"email": normalize_suppression_email,
-                 "phone": clean_phone,
+                 "phone": normalize_phone_e164,
                  "domain": clean_domain}[entry_type]
     normalised = normalise(value)
     if not normalised:
@@ -133,7 +134,7 @@ def dnc_migrate_csvs() -> tuple[int, list[str]]:
     total = 0
     mapping = {
         "Emails.csv":  ("email",  "Email",  normalize_suppression_email),
-        "Phones.csv":  ("phone",  "Phone",  clean_phone),
+        "Phones.csv":  ("phone",  "Phone",  normalize_phone_e164),
         "Domains.csv": ("domain", "Domain", clean_domain),
     }
     added_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
@@ -221,11 +222,26 @@ def clean_email(email):
     return re.sub(r"\s+", "", e)
 
 def clean_phone(phone):
+    """Normalise a US phone to bare 10 digits. Used for TCPA cache lookups."""
     if pd.isna(phone): return None
     digits = re.sub(r"\D", "", str(phone))
     if len(digits) == 11 and digits.startswith("1"):
         digits = digits[1:]
-    return digits if digits else None
+    return digits if len(digits) == 10 else None
+
+def normalize_phone_e164(value: str, default_region: str = "US") -> str | None:
+    """Parse any phone number and return E.164 (e.g. +17325551234, +447911123456).
+    Strips leading apostrophe (Excel artifact). Used for DNC additions and suppression matching."""
+    if not value:
+        return None
+    raw = str(value).strip().lstrip("'")
+    try:
+        parsed = phonenumbers.parse(raw, default_region)
+        if phonenumbers.is_valid_number(parsed):
+            return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
+    except phonenumbers.NumberParseException:
+        pass
+    return None
 
 def clean_domain(value):
     if pd.isna(value): return None
@@ -250,7 +266,7 @@ def load_internal_dnc():
 
     mapping = {
         "Emails.csv":  ("Email",  "email",  normalize_suppression_email, emails),
-        "Phones.csv":  ("Phone",  "phone",  clean_phone,                 phones),
+        "Phones.csv":  ("Phone",  "phone",  normalize_phone_e164,        phones),
         "Domains.csv": ("Domain", "domain", clean_domain,                domains),
     }
 
@@ -431,7 +447,7 @@ def load_suppression_data(files):
                             v = normalize_suppression_email(val)
                             if v: emails.add(v)
                         elif kind == "phone":
-                            v = clean_phone(val)
+                            v = normalize_phone_e164(val)
                             if v: phones.add(v)
                         elif kind == "domain":
                             v = clean_domain(val)
@@ -473,7 +489,7 @@ def clean_chunk(df, suppression, label):
 
     # ---- Phone ----
     for col in [c for c in df.columns if "phone" in c.lower()]:
-        cleaned = df[col].map(clean_phone)
+        cleaned = df[col].map(normalize_phone_e164)
         mask_keep &= ~cleaned.isin(suppression["phones"])
 
     # ---- Domain ----
@@ -1119,7 +1135,7 @@ with tab_admin:
                 cleaned_domain = clean_domain(v)
                 if cleaned_domain and cleaned_domain in dnc["domains"]:
                     found.append(f"✅ **Domain** (`{cleaned_domain}`) — matched in DNC lists")
-                cleaned_phone = clean_phone(v)
+                cleaned_phone = normalize_phone_e164(v)
                 if cleaned_phone and cleaned_phone in dnc["phones"]:
                     found.append(f"✅ **Phone** (`{cleaned_phone}`) — matched in DNC lists")
                 if found:
