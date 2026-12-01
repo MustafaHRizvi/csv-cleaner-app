@@ -1,4 +1,4 @@
-import sys, os
+import sys, os, json as _json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils import *
 from streamlit_javascript import st_javascript
@@ -20,7 +20,8 @@ if "dnc_logged_in" not in st.session_state:
 if st.session_state.get("_dnc_pending_save"):
     u = st.session_state["_dnc_pending_save"]["user"]
     p = st.session_state["_dnc_pending_save"]["password"]
-    st_javascript(f"localStorage.setItem('dnc_saved_user', {repr(u)}); localStorage.setItem('dnc_saved_pass', {repr(p)})")
+    st_javascript(f"localStorage.setItem('dnc_saved_user', {_json.dumps(u)})")
+    st_javascript(f"localStorage.setItem('dnc_saved_pass', {_json.dumps(p)})")
     st.session_state.pop("_dnc_pending_save", None)
 
 # ── auto-login from localStorage ──────────────────────────────────────────────
@@ -118,7 +119,8 @@ with col_a:
 with col_b:
     label = "Forget this browser" if is_remembered else "Forget this browser"
     if st.button(label, disabled=not is_remembered):
-        st_javascript("localStorage.removeItem('dnc_saved_user'); localStorage.removeItem('dnc_saved_pass')")
+        st_javascript("localStorage.removeItem('dnc_saved_user')")
+        st_javascript("localStorage.removeItem('dnc_saved_pass')")
         st.session_state["dnc_logged_in"] = False
         st.session_state.pop("dnc_username", None)
         st.rerun()
