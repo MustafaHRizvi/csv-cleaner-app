@@ -218,68 +218,13 @@ def normalize_suppression_email(e):
 # ============================================================
 @st.cache_data(show_spinner=False)
 def load_internal_dnc():
-    emails, phones, domains = set(), set(), set()
-    logs = []
-    mapping = {
-        "Emails.csv":  ("Email",  "email",  normalize_suppression_email),
-        "Phones.csv":  ("Phone",  "phone",  normalize_phone_e164),
-        "Domains.csv": ("Domain", "domain", clean_domain),
-    }
-    targets = {"Email": emails, "Phone": phones, "Domain": domains}
-
-    if not os.path.isdir(INTERNAL_DNC_DIR):
-        logs.append(f"⚠️ Internal DNC folder not found at: {INTERNAL_DNC_DIR}")
-        return {"emails": emails, "phones": phones, "domains": domains, "logs": logs}
-
-    for filename, (preferred_col, fallback_hint, normalise) in mapping.items():
-        path = os.path.join(INTERNAL_DNC_DIR, filename)
-        if not os.path.exists(path):
-            logs.append(f"⚠️ {filename} not found — skipping")
-            continue
-        try:
-            col_idx = None
-            target_set = targets[preferred_col]
-            count = 0
-            with open(path, newline="", encoding="utf-8-sig", errors="replace") as fh:
-                reader = csv.reader(fh)
-                try:
-                    header = next(reader)
-                except StopIteration:
-                    logs.append(f"⚠️ {filename}: empty file")
-                    continue
-                for i, h in enumerate(header):
-                    lh = h.strip().lower()
-                    if h.strip() == preferred_col or fallback_hint in lh:
-                        col_idx = i
-                        break
-                if col_idx is None:
-                    logs.append(f"⚠️ {filename}: no usable column found (columns: {header})")
-                    continue
-                for row in reader:
-                    if col_idx >= len(row):
-                        continue
-                    val = row[col_idx].strip()
-                    if not val:
-                        continue
-                    v = normalise(val)
-                    if v:
-                        target_set.add(v)
-                        count += 1
-            logs.append(f"✅ Internal DNC / {filename}: {count:,} entries loaded")
-        except Exception as exc:
-            logs.append(f"⚠️ {filename} failed to load: {exc}")
-
-    emails.discard(None); phones.discard(None); domains.discard(None)
     additions = dnc_load_additions()
-    emails.update(additions["emails"])
-    phones.update(additions["phones"])
-    domains.update(additions["domains"])
-    if additions["emails"] or additions["phones"] or additions["domains"]:
-        logs.append(
-            f"✅ DNC additions DB: {len(additions['emails']):,} emails, "
-            f"{len(additions['phones']):,} phones, {len(additions['domains']):,} domains"
-        )
-    return {"emails": emails, "phones": phones, "domains": domains, "logs": logs}
+    logs = [
+        f"✅ DNC DB: {len(additions['emails']):,} emails, "
+        f"{len(additions['phones']):,} phones, {len(additions['domains']):,} domains"
+    ]
+    return {"emails": additions["emails"], "phones": additions["phones"],
+            "domains": additions["domains"], "logs": logs}
 
 
 def _count_rows(path):
