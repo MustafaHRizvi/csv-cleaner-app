@@ -121,10 +121,13 @@ with st.expander("Download SQLite DB files", expanded=False):
         if os.path.exists(path):
             size_mb = os.path.getsize(path) / 1024 / 1024
             st.caption(f"{label}: {size_mb:.1f} MB")
-            with open(path, "rb") as fh:
+            if st.button(f"Load & Download {label}", key=f"load_{label}"):
+                with st.spinner(f"Reading {label}…"):
+                    with open(path, "rb") as fh:
+                        file_bytes = fh.read()
                 st.download_button(
-                    f"Download {label}",
-                    data=fh,
+                    f"⬇ Download {label}",
+                    data=file_bytes,
                     file_name=label,
                     mime="application/octet-stream",
                     key=f"dl_{label}",
