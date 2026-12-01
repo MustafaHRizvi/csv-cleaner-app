@@ -40,11 +40,13 @@ if st.button("Run Cleaning", disabled=not files_to_clean):
 
     extra_suppression = {"emails": set(), "phones": set(), "domains": set()}
     if suppression_files:
-        with st.spinner("Loading suppression files…"):
-            sup_data = load_suppression_data(suppression_files)
-        extra_suppression = sup_data
+        sup_files_copy = list(suppression_files)
         del suppression_files
+        with st.spinner("Loading suppression files…"):
+            sup_data = load_suppression_data(sup_files_copy)
+        del sup_files_copy
         gc.collect()
+        extra_suppression = sup_data
         for log in sup_data.get("logs", []):
             st.caption(log)
 
