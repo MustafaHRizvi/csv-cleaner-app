@@ -119,17 +119,16 @@ with st.expander("Download SQLite DB files", expanded=False):
     }
     for label, path in db_files.items():
         if os.path.exists(path):
-            mtime = os.path.getmtime(path)
             size_mb = os.path.getsize(path) / 1024 / 1024
             st.caption(f"{label}: {size_mb:.1f} MB")
-            data = db_as_bytes(path, mtime)
-            st.download_button(
-                f"Download {label}",
-                data=data,
-                file_name=label,
-                mime="application/octet-stream",
-                key=f"dl_{label}",
-            )
+            with open(path, "rb") as fh:
+                st.download_button(
+                    f"Download {label}",
+                    data=fh,
+                    file_name=label,
+                    mime="application/octet-stream",
+                    key=f"dl_{label}",
+                )
         else:
             st.caption(f"{label}: not found")
 

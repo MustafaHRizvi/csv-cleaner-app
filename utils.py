@@ -152,11 +152,6 @@ def dnc_to_csv_bytes(entry_type=None):
     con.close()
     return df.to_csv(index=False).encode()
 
-@st.cache_data(show_spinner=False)
-def db_as_bytes(path, _mtime):
-    with open(path, "rb") as f:
-        return f.read()
-
 
 # ============================================================
 # HELPERS
