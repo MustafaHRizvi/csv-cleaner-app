@@ -443,6 +443,7 @@ def clean_chunk(df, suppression, label):
     return clean_df, dnc_df, (~mask_keep).sum()
 
 def process_files(files_to_clean, internal_dnc, extra_suppression):
+    # files_to_clean: dict {filename: disk_path} (pre-saved by caller)
     summary, logs = [], []
     clean_paths, tcpa_internal_paths, dnc_paths = {}, {}, {}
     has_extra = bool(extra_suppression["emails"] or extra_suppression["phones"] or extra_suppression["domains"])
@@ -450,10 +451,9 @@ def process_files(files_to_clean, internal_dnc, extra_suppression):
     global_bar    = st.progress(0)
     global_status = st.empty()
 
-    for file_index, uploaded in enumerate(files_to_clean, start=1):
-        global_status.write(f"Processing {uploaded.name} ({file_index}/{total_files})")
+    for file_index, (fname, source_path) in enumerate(files_to_clean.items(), start=1):
+        global_status.write(f"Processing {fname} ({file_index}/{total_files})")
         global_bar.progress(int((file_index - 1) / total_files * 100))
-        source_path = save_uploaded_to_disk(uploaded)
         clean_tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".csv"); clean_path = clean_tmp.name; clean_tmp.close()
         ti_tmp    = tempfile.NamedTemporaryFile(delete=False, suffix=".csv"); ti_path    = ti_tmp.name;    ti_tmp.close()
         dnc_tmp   = tempfile.NamedTemporaryFile(delete=False, suffix=".csv"); dnc_path   = dnc_tmp.name;   dnc_tmp.close()
@@ -484,12 +484,12 @@ def process_files(files_to_clean, internal_dnc, extra_suppression):
                         dnc2.to_csv(ti_path, index=False, mode="a", header=ti_first); ti_first = False
                 chunk.to_csv(clean_path, index=False, mode="a", header=clean_first); clean_first = False
                 file_bar.progress(min(100, chunk_counter * 5))
-                file_status.write(f"{uploaded.name}: processed {chunk_counter} chunks…")
+                file_status.write(f"{fname}: processed {chunk_counter} chunks…")
                 del chunk; gc.collect()
             total_removed = rem_idnc + rem_sup
-            logs.append(f"✔ {uploaded.name}: {rem_idnc:,} internal DNC, {rem_sup:,} suppression list")
+            logs.append(f"✔ {fname}: {rem_idnc:,} internal DNC, {rem_sup:,} suppression list")
             summary.append({
-                "File": uploaded.name,
+                "File": fname,
                 "Identified Columns": ", ".join(sorted(set(cols_found))) or "None",
                 "Rows Before": rows_before,
                 "Removed by Internal DNC": rem_idnc,
@@ -499,11 +499,11 @@ def process_files(files_to_clean, internal_dnc, extra_suppression):
                 "Total Removed": total_removed,
                 "Rows After": rows_before - total_removed,
             })
-            clean_paths[uploaded.name]         = clean_path
-            tcpa_internal_paths[uploaded.name] = ti_path
-            dnc_paths[uploaded.name]           = dnc_path
+            clean_paths[fname]         = clean_path
+            tcpa_internal_paths[fname] = ti_path
+            dnc_paths[fname]           = dnc_path
         except Exception as e:
-            logs.append(f"⚠️ {uploaded.name} failed: {e}")
+            logs.append(f"⚠️ {fname} failed: {e}")
         finally:
             try: os.remove(source_path)
             except: pass

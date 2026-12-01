@@ -24,6 +24,15 @@ run_tcpa = st.checkbox(
 )
 
 if st.button("Run Cleaning", disabled=not files_to_clean):
+    # Flush all uploaded files to disk immediately so Streamlit's in-memory
+    # buffers can be released before cleaning starts.
+    with st.spinner("Saving uploaded files…"):
+        saved_paths = {}
+        for uf in files_to_clean:
+            saved_paths[uf.name] = save_uploaded_to_disk(uf)
+        del files_to_clean
+        gc.collect()
+
     with st.spinner("Loading internal DNC…"):
         internal_dnc = load_internal_dnc()
     for log in internal_dnc.get("logs", []):
@@ -34,11 +43,13 @@ if st.button("Run Cleaning", disabled=not files_to_clean):
         with st.spinner("Loading suppression files…"):
             sup_data = load_suppression_data(suppression_files)
         extra_suppression = sup_data
+        del suppression_files
+        gc.collect()
         for log in sup_data.get("logs", []):
             st.caption(log)
 
     summary_df, logs, clean_paths, tcpa_internal_paths, dnc_paths = process_files(
-        files_to_clean, internal_dnc, extra_suppression
+        saved_paths, internal_dnc, extra_suppression
     )
     for log in logs:
         st.caption(log)
