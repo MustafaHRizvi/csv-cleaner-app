@@ -1,4 +1,4 @@
-import sys, os
+import sys, os, gzip, io, shutil
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils import *
 
@@ -120,16 +120,21 @@ with st.expander("Download SQLite DB files", expanded=False):
     for label, path in db_files.items():
         if os.path.exists(path):
             size_mb = os.path.getsize(path) / 1024 / 1024
-            st.caption(f"{label}: {size_mb:.1f} MB")
-            if st.button(f"Load & Download {label}", key=f"load_{label}"):
-                with st.spinner(f"Reading {label}…"):
+            st.caption(f"{label}: {size_mb:.1f} MB on disk")
+            if st.button(f"Prepare download — {label}", key=f"load_{label}"):
+                with st.spinner(f"Compressing {label}…"):
+                    buf = io.BytesIO()
                     with open(path, "rb") as fh:
-                        file_bytes = fh.read()
+                        with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=1) as gz:
+                            shutil.copyfileobj(fh, gz, length=4 * 1024 * 1024)
+                    compressed = buf.getvalue()
+                    del buf
+                compressed_mb = len(compressed) / 1024 / 1024
                 st.download_button(
-                    f"⬇ Download {label}",
-                    data=file_bytes,
-                    file_name=label,
-                    mime="application/octet-stream",
+                    f"⬇ Download {label}.gz ({compressed_mb:.1f} MB)",
+                    data=compressed,
+                    file_name=f"{label}.gz",
+                    mime="application/gzip",
                     key=f"dl_{label}",
                 )
         else:
