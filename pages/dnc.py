@@ -1,6 +1,7 @@
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils import *
+from streamlit_javascript import st_javascript
 
 apply_styles()
 
@@ -8,25 +9,57 @@ st.markdown("## DNC Manager")
 st.markdown("Add and review entries in the DNC additions database.")
 st.markdown("---")
 
+# ── read localStorage (returns 0 if not yet resolved or empty) ───────────────
+saved_user = st_javascript("localStorage.getItem('dnc_saved_user') || ''")
+saved_pass = st_javascript("localStorage.getItem('dnc_saved_pass') || ''")
+
 if "dnc_logged_in" not in st.session_state:
     st.session_state["dnc_logged_in"] = False
+
+# ── write to localStorage if credentials are queued from a previous login ─────
+if st.session_state.get("_dnc_pending_save"):
+    u = st.session_state["_dnc_pending_save"]["user"]
+    p = st.session_state["_dnc_pending_save"]["password"]
+    st_javascript(f"localStorage.setItem('dnc_saved_user', {repr(u)}); localStorage.setItem('dnc_saved_pass', {repr(p)})")
+    st.session_state.pop("_dnc_pending_save", None)
+
+# ── auto-login from localStorage ──────────────────────────────────────────────
+if (
+    not st.session_state["dnc_logged_in"]
+    and isinstance(saved_user, str) and saved_user
+    and isinstance(saved_pass, str) and saved_pass
+    and dnc_check_login(saved_user, saved_pass)
+):
+    st.session_state["dnc_logged_in"] = True
+    st.session_state["dnc_username"] = saved_user.strip().lower()
+
+# ── login form ────────────────────────────────────────────────────────────────
 if not st.session_state["dnc_logged_in"]:
     with st.form("dnc_login"):
         st.markdown("#### Sign In")
         username = st.text_input("Username")
         password = st.text_input("Password", type="password")
+        remember = st.checkbox("Remember me on this browser")
         submitted = st.form_submit_button("Sign In")
         if submitted:
             if dnc_check_login(username, password):
                 st.session_state["dnc_logged_in"] = True
                 st.session_state["dnc_username"] = username.strip().lower()
+                if remember:
+                    # queue the save — password available now, localStorage write on next render
+                    st.session_state["_dnc_pending_save"] = {
+                        "user": username.strip().lower(),
+                        "password": password,
+                    }
                 st.rerun()
             else:
                 st.error("Invalid credentials.")
     st.stop()
 
 username = st.session_state.get("dnc_username", "unknown")
+is_remembered = isinstance(saved_user, str) and saved_user != ""
 
+# ── add entry ─────────────────────────────────────────────────────────────────
 st.markdown("#### Add DNC Entry")
 with st.form("add_dnc"):
     col1, col2 = st.columns([1, 2])
@@ -75,7 +108,20 @@ st.download_button(
     mime="text/csv",
 )
 
-if st.button("Sign Out"):
-    st.session_state["dnc_logged_in"] = False
-    st.session_state.pop("dnc_username", None)
-    st.rerun()
+st.markdown("---")
+col_a, col_b = st.columns(2)
+with col_a:
+    if st.button("Sign Out"):
+        st.session_state["dnc_logged_in"] = False
+        st.session_state.pop("dnc_username", None)
+        st.rerun()
+with col_b:
+    label = "Forget this browser" if is_remembered else "Forget this browser"
+    if st.button(label, disabled=not is_remembered):
+        st_javascript("localStorage.removeItem('dnc_saved_user'); localStorage.removeItem('dnc_saved_pass')")
+        st.session_state["dnc_logged_in"] = False
+        st.session_state.pop("dnc_username", None)
+        st.rerun()
+
+if is_remembered:
+    st.caption("🔒 Signed in automatically via saved browser login.")
