@@ -2,6 +2,7 @@ import sys, os, json as _json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils import *
 from streamlit_javascript import st_javascript
+import streamlit.components.v1 as _components
 
 apply_styles()
 
@@ -17,11 +18,18 @@ if "dnc_logged_in" not in st.session_state:
     st.session_state["dnc_logged_in"] = False
 
 # ── write to localStorage if credentials are queued from a previous login ─────
+# Use components.html with window.parent.localStorage so both keys write in one
+# script block — st_javascript deduplicates same-render calls and drops the second.
 if st.session_state.get("_dnc_pending_save"):
     u = st.session_state["_dnc_pending_save"]["user"]
     p = st.session_state["_dnc_pending_save"]["password"]
-    st_javascript(f"localStorage.setItem('dnc_saved_user', {_json.dumps(u)})")
-    st_javascript(f"localStorage.setItem('dnc_saved_pass', {_json.dumps(p)})")
+    _components.html(
+        f"""<script>
+window.parent.localStorage.setItem('dnc_saved_user', {_json.dumps(u)});
+window.parent.localStorage.setItem('dnc_saved_pass', {_json.dumps(p)});
+</script>""",
+        height=0,
+    )
     st.session_state.pop("_dnc_pending_save", None)
 
 # ── auto-login from localStorage ──────────────────────────────────────────────
@@ -119,8 +127,13 @@ with col_a:
 with col_b:
     label = "Forget this browser" if is_remembered else "Forget this browser"
     if st.button(label, disabled=not is_remembered):
-        st_javascript("localStorage.removeItem('dnc_saved_user')")
-        st_javascript("localStorage.removeItem('dnc_saved_pass')")
+        _components.html(
+            """<script>
+window.parent.localStorage.removeItem('dnc_saved_user');
+window.parent.localStorage.removeItem('dnc_saved_pass');
+</script>""",
+            height=0,
+        )
         st.session_state["dnc_logged_in"] = False
         st.session_state.pop("dnc_username", None)
         st.rerun()
